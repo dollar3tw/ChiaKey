@@ -141,3 +141,5 @@
 "Imported %lu phrase(s) and %lu other file(s) from Yahoo! KeyKey." = "Imported %lu phrase(s) and %lu other file(s) from Yahoo! KeyKey.";
 
 "Reset Shift English mode when switching apps" = "Reset Shift English mode when switching apps";
+
+"Show a marker beside the caret in Shift English mode" = "Show a marker beside the caret in Shift English mode";

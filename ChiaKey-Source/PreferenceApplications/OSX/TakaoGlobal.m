@@ -246,6 +246,11 @@ file for terms.
                        valueForKey:@"ResetTemporaryEnglishOnApplicationSwitch"]
                        isEqualToString:@"false"]];
 
+  [_showsEnglishModeCaretIndicatorCheckBox
+      setIntValue:[[_takaoDictionary
+                      valueForKey:@"ShowsEnglishModeCaretIndicator"]
+                      isEqualToString:@"true"]];
+
   [_expandableCandidatePanelCheckBox
       setIntValue:![[_takaoDictionary valueForKey:@"ExpandableCandidatePanel"]
                        isEqualToString:@"false"]];
@@ -350,6 +355,8 @@ file for terms.
   [_takaoDictionary setValue:@"true" forKey:@"ShiftTogglesTemporaryEnglish"];
   [_takaoDictionary setValue:@"true"
                       forKey:@"ResetTemporaryEnglishOnApplicationSwitch"];
+  [_takaoDictionary setValue:@"false"
+                      forKey:@"ShowsEnglishModeCaretIndicator"];
   [_takaoDictionary setValue:@"true" forKey:@"ExpandableCandidatePanel"];
   [_takaoDictionary setValue:@"18" forKey:@"CandidateTextFontHeight"];
 
@@ -409,6 +416,11 @@ file for terms.
       setValue:([_resetTemporaryEnglishOnApplicationSwitchCheckBox intValue]
                     ? @"true" : @"false")
         forKey:@"ResetTemporaryEnglishOnApplicationSwitch"];
+
+  [_takaoDictionary
+      setValue:([_showsEnglishModeCaretIndicatorCheckBox intValue] ? @"true"
+                                                                   : @"false")
+        forKey:@"ShowsEnglishModeCaretIndicator"];
 
   [_takaoDictionary
       setValue:([_expandableCandidatePanelCheckBox intValue] ? @"true"

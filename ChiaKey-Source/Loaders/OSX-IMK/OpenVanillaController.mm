@@ -9,6 +9,7 @@
 #import "CVApplicationController.h"
 #import "CVNotifyController.h"
 #import "NSStringExtension.h"
+#import "OVCModeIndicatorPlacement.h"
 #import "OVCTemporaryEnglishSession.h"
 
 #if (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_5)
@@ -21,6 +22,147 @@ static OpenVanillaController *OVCActiveContext = nil;
 static id OVCActiveContextSender = nil;
 static OVCTemporaryEnglishSession OVCTemporaryEnglish;
 
+#pragma mark 英文模式游標標記
+
+// Shift 英文模式期間，在游標旁常駐顯示「英」，讓人不必按鍵就知道目前的模式。
+// 由偏好設定 ShowsEnglishModeCaretIndicator 控制，預設關閉。
+// 位置與時機的判斷在 OVCModeIndicatorPlacement.h，這裡只負責畫與搬。
+@interface OVCModeIndicatorView : NSView
+@end
+
+@implementation OVCModeIndicatorView
+- (void)drawRect:(NSRect)dirtyRect {
+  NSRect bounds = [self bounds];
+  NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:bounds
+                                                       xRadius:5.0
+                                                       yRadius:5.0];
+  [[NSColor colorWithCalibratedRed:0.16 green:0.42 blue:0.95 alpha:0.95] set];
+  [path fill];
+
+  NSDictionary *attributes = @{
+    NSFontAttributeName : [NSFont boldSystemFontOfSize:12.0],
+    NSForegroundColorAttributeName : [NSColor whiteColor]
+  };
+  NSString *text = @"英";
+  NSSize size = [text sizeWithAttributes:attributes];
+  [text drawAtPoint:NSMakePoint(NSMidX(bounds) - size.width / 2.0,
+                                NSMidY(bounds) - size.height / 2.0)
+      withAttributes:attributes];
+}
+@end
+
+static const CGFloat OVCModeIndicatorSize = 20.0;
+static NSPanel *OVCModeIndicatorPanel = nil;
+static NSTimer *OVCModeIndicatorTimer = nil;
+// 載入器重新載入期間讀不到設定，這時沿用上次讀到的值。
+static BOOL OVCModeIndicatorPreference = NO;
+
+static NSPanel *OVCModeIndicator() {
+  if (OVCModeIndicatorPanel) return OVCModeIndicatorPanel;
+
+  NSRect frame = NSMakeRect(0, 0, OVCModeIndicatorSize, OVCModeIndicatorSize);
+  NSPanel *panel = [[NSPanel alloc]
+      initWithContentRect:frame
+                styleMask:NSWindowStyleMaskBorderless |
+                          NSWindowStyleMaskNonactivatingPanel
+                  backing:NSBackingStoreBuffered
+                    defer:NO];
+  [panel setLevel:NSScreenSaverWindowLevel];
+  [panel setOpaque:NO];
+  [panel setBackgroundColor:[NSColor clearColor]];
+  [panel setHasShadow:YES];
+  // 純顯示用：不可攔截點擊，否則會擋到使用者要點的文字。
+  [panel setIgnoresMouseEvents:YES];
+  [panel setHidesOnDeactivate:NO];
+  [panel setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces |
+                               NSWindowCollectionBehaviorFullScreenAuxiliary];
+  OVCModeIndicatorView *view =
+      [[[OVCModeIndicatorView alloc] initWithFrame:frame] autorelease];
+  [panel setContentView:view];
+  OVCModeIndicatorPanel = panel;
+  return panel;
+}
+
+static OVCModeIndicatorPlacement::Rect OVCVisibleRectContainingPoint(
+    NSPoint point) {
+  NSScreen *found = [NSScreen mainScreen];
+  for (NSScreen *screen in [NSScreen screens]) {
+    if (NSPointInRect(point, [screen frame])) {
+      found = screen;
+      break;
+    }
+  }
+  NSRect visible = [found visibleFrame];
+  OVCModeIndicatorPlacement::Rect rect = {visible.origin.x, visible.origin.y,
+                                          visible.size.width,
+                                          visible.size.height};
+  return rect;
+}
+
+static BOOL OVCShowsEnglishModeCaretIndicator() {
+  if ([OpenVanillaLoader waitForLoaderReadyWithTimeout:0]) {
+    OVKeyValueMap kvm = [OpenVanillaLoader sharedLoader]->configKeyValueMap();
+    OVCModeIndicatorPreference =
+        kvm.stringValueForKey("ShowsEnglishModeCaretIndicator") == "true";
+  }
+  return OVCModeIndicatorPreference;
+}
+
+static void OVCStopModeIndicatorTimer() {
+  [OVCModeIndicatorTimer invalidate];
+  OVCModeIndicatorTimer = nil;
+}
+
+// 依目前狀態顯示、搬移或收起標記。任何可能改變模式或游標位置的地方都呼叫它。
+static void OVCRefreshModeIndicator() {
+  OVCStopModeIndicatorTimer();
+
+  if (!OVCModeIndicatorPlacement::shouldShow(
+          OVCShowsEnglishModeCaretIndicator(), OVCTemporaryEnglish.enabled(),
+          OVCActiveContextSender != nil)) {
+    [OVCModeIndicatorPanel orderOut:nil];
+    return;
+  }
+
+  // 這是對前景 App 的同步呼叫；它卡住時我們也會等，所以量時間決定下次多久再問。
+  NSRect caretRect = NSZeroRect;
+  NSTimeInterval queryStartedAt = [[NSProcessInfo processInfo] systemUptime];
+  [OVCActiveContextSender attributesForCharacterIndex:0
+                                  lineHeightRectangle:&caretRect];
+  NSTimeInterval queryDuration =
+      [[NSProcessInfo processInfo] systemUptime] - queryStartedAt;
+
+  OVCModeIndicatorPlacement::Rect caret = {caretRect.origin.x,
+                                           caretRect.origin.y,
+                                           caretRect.size.width,
+                                           caretRect.size.height};
+  OVCModeIndicatorPlacement::Point origin;
+  if (OVCModeIndicatorPlacement::caretIsKnown(caret)) {
+    origin = OVCModeIndicatorPlacement::originBesideCaret(
+        caret, OVCVisibleRectContainingPoint(caretRect.origin),
+        OVCModeIndicatorSize);
+  } else {
+    origin = OVCModeIndicatorPlacement::fallbackOrigin(
+        OVCVisibleRectContainingPoint([NSEvent mouseLocation]),
+        OVCModeIndicatorSize);
+  }
+
+  NSPanel *panel = OVCModeIndicator();
+  [panel setFrameOrigin:NSMakePoint(origin.x, origin.y)];
+  [panel orderFrontRegardless];
+
+  // 滑鼠點到別處時輸入法不會收到通知，靠定時重問游標位置跟上。
+  OVCModeIndicatorTimer = [NSTimer
+      timerWithTimeInterval:OVCModeIndicatorPlacement::nextQueryInterval(
+                                queryDuration)
+                     target:[OpenVanillaController class]
+                   selector:@selector(_modeIndicatorTick:)
+                   userInfo:nil
+                    repeats:NO];
+  [[NSRunLoop mainRunLoop] addTimer:OVCModeIndicatorTimer
+                            forMode:NSRunLoopCommonModes];
+}
+
 static void OVCUpdateEnglishSessionInputSource() {
   TISInputSourceRef source = TISCopyCurrentKeyboardInputSource();
   if (!source) return;
@@ -32,6 +174,7 @@ static void OVCUpdateEnglishSessionInputSource() {
 
 @interface OpenVanillaController ()
 - (void)_setTemporaryEnglishMode:(BOOL)enabled reason:(const char *)reason;
++ (void)_modeIndicatorTick:(NSTimer *)timer;
 - (BOOL)ensureContextAttached;
 - (BOOL)contextIsUsable;
 - (void)_activateLoadedContextForClient:(id)sender
@@ -169,10 +312,12 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
   OVCTemporaryEnglish.deactivateApplication(
       [application processIdentifier],
       OVCResetTemporaryEnglishOnApplicationSwitch());
+  OVCRefreshModeIndicator();
 }
 
 + (void)_inputSourceChanged:(NSNotification *)notification {
   OVCUpdateEnglishSessionInputSource();
+  OVCRefreshModeIndicator();
 }
 
 - (void)dealloc {
@@ -368,6 +513,13 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
   id tmp = OVCActiveContextSender;
   OVCActiveContextSender = [sender retain];
   [tmp release];
+  OVCRefreshModeIndicator();
+}
+
++ (void)_modeIndicatorTick:(NSTimer *)timer {
+  // 單次計時器觸發後已失效，不可再對它 invalidate。
+  OVCModeIndicatorTimer = nil;
+  OVCRefreshModeIndicator();
 }
 
 + (NSRect)currentCaretLineRect {
@@ -629,6 +781,7 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
   OVCTemporaryEnglish.setEnabled(enabled);
   CHIAKEY_DEV_LOG("temporary English mode %{public}s (%{public}s)",
          enabled ? "on" : "off", reason);
+  OVCRefreshModeIndicator();
 }
 
 // Completes the input source switch macOS abandoned. Returns NO when the
@@ -1010,6 +1163,7 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
         [self sendTemporaryEnglishStringToClient:temporaryEnglishText
                                 useOutputFilters:OVCTemporaryEnglish.enabled()
                                           sender:sender];
+        OVCRefreshModeIndicator();
         return YES;
       }
     }
