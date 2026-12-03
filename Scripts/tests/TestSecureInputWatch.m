@@ -139,7 +139,13 @@ static void TestHeldByAppExcludesLoginwindowAndLockedSessions(void) {
 static ChiaKeySecureInputLeakAction LeakStep(ChiaKeySecureInputLeakWatch *watch,
                                              pid_t front,
                                              NSTimeInterval keyAt) {
-  return ChiaKeySecureInputLeakAdvance(watch, YES, front, keyAt);
+  return ChiaKeySecureInputLeakAdvance(watch, YES, front, 0, keyAt);
+}
+
+static ChiaKeySecureInputLeakAction LeakStepWithHolder(
+    ChiaKeySecureInputLeakWatch *watch, pid_t front, pid_t holderApp,
+    NSTimeInterval keyAt) {
+  return ChiaKeySecureInputLeakAdvance(watch, YES, front, holderApp, keyAt);
 }
 
 static void TestLeakNotifiesOnlyWhenTypingAwayFromTheOrigin(void) {
@@ -166,13 +172,62 @@ static void TestLeakNotifiesOnlyWhenTypingAwayFromTheOrigin(void) {
   Check(watch.originPID == chrome, @"the origin survives further switches");
 
   Check(LeakStep(&watch, finder, 70) == ChiaKeySecureInputLeakContinue,
-        @"the hint shows once per hold");
-  Check(LeakStep(&watch, chrome, 80) == ChiaKeySecureInputLeakContinue,
-        @"returning to the origin is quiet");
-  LeakStep(&watch, finder, 80);
-  LeakStep(&watch, finder, 80);
-  Check(LeakStep(&watch, finder, 90) == ChiaKeySecureInputLeakContinue,
-        @"typing after leaving again in the same hold stays quiet");
+        @"the hint is raised once while away");
+  Check(LeakStep(&watch, chrome, 80) == ChiaKeySecureInputLeakHide,
+        @"returning to the origin takes the hint down");
+  Check(LeakStep(&watch, chrome, 81) == ChiaKeySecureInputLeakContinue,
+        @"the hint comes down once");
+  LeakStep(&watch, finder, 81);
+  LeakStep(&watch, finder, 81);
+  Check(LeakStep(&watch, finder, 90) == ChiaKeySecureInputLeakNotify,
+        @"typing after leaving again in the same hold raises it again");
+}
+
+// The first look came after the switch, so the front app is not the origin.
+static void TestHolderInTheBackgroundIsTheOrigin(void) {
+  ChiaKeySecureInputLeakWatch watch = {0, 0, NO, 0};
+  pid_t chrome = 100, code = 200;
+
+  Check(LeakStepWithHolder(&watch, code, chrome, 10) ==
+            ChiaKeySecureInputLeakContinue,
+        @"a late first look only records the origin");
+  Check(watch.originPID == chrome, @"the background holder is the origin");
+  LeakStepWithHolder(&watch, code, chrome, 10);
+  LeakStepWithHolder(&watch, code, chrome, 10);
+  Check(LeakStepWithHolder(&watch, code, chrome, 12) ==
+            ChiaKeySecureInputLeakNotify,
+        @"typing in front of a background holder notifies");
+}
+
+static void TestHolderCorrectsAWrongOrigin(void) {
+  ChiaKeySecureInputLeakWatch watch = {0, 0, NO, 0};
+  pid_t chrome = 100, code = 200, notes = 300;
+
+  LeakStep(&watch, code, 10);
+  Check(watch.originPID == code, @"with no holder app the front is the origin");
+  Check(LeakStepWithHolder(&watch, code, chrome, 10) ==
+            ChiaKeySecureInputLeakContinue,
+        @"correcting the origin starts the count over");
+  Check(watch.originPID == chrome && watch.awayChecks == 1,
+        @"the holder replaces the origin and this look counts as away");
+
+  // A hint already naming the wrong app comes down first.
+  ChiaKeySecureInputLeakWatch shown = {code, 3, YES, 5};
+  Check(LeakStepWithHolder(&shown, notes, chrome, 20) ==
+            ChiaKeySecureInputLeakHide,
+        @"a hint for the wrong origin is taken down");
+  Check(shown.originPID == chrome && !shown.notified,
+        @"and the watch re-arms for the real one");
+}
+
+static void TestHolderInFrontChangesNothing(void) {
+  ChiaKeySecureInputLeakWatch watch = {0, 0, NO, 0};
+  pid_t chrome = 100, terminal = 200;
+  LeakStepWithHolder(&watch, chrome, chrome, 10);
+  Check(watch.originPID == chrome, @"a holder in front is the usual origin");
+  // The pid follows the front app on some systems; that must not move it.
+  for (int i = 0; i < 5; i++) LeakStepWithHolder(&watch, terminal, terminal, 10);
+  Check(watch.originPID == chrome, @"a holder that tracks the front is ignored");
 }
 
 static void TestLeakStaysQuietWithoutTyping(void) {
@@ -186,13 +241,13 @@ static void TestLeakStaysQuietWithoutTyping(void) {
 
 static void TestLeakWatchEndsWithTheHold(void) {
   ChiaKeySecureInputLeakWatch watch = {100, 3, YES, 42};
-  Check(ChiaKeySecureInputLeakAdvance(&watch, NO, 200, 50) ==
+  Check(ChiaKeySecureInputLeakAdvance(&watch, NO, 200, 0, 50) ==
             ChiaKeySecureInputLeakStop,
         @"polling stops when the hold ends");
   Check(watch.originPID == 0 && watch.awayChecks == 0 && !watch.notified &&
             watch.keyBaseline == 0,
         @"the next hold starts clean");
-  Check(ChiaKeySecureInputLeakAdvance(&watch, NO, 200, 50) ==
+  Check(ChiaKeySecureInputLeakAdvance(&watch, NO, 200, 0, 50) ==
             ChiaKeySecureInputLeakStop,
         @"no hold never polls");
 }
@@ -224,6 +279,9 @@ int main(void) {
     TestLeakStaysQuietWithoutTyping();
     TestLeakWatchEndsWithTheHold();
     TestLeakWatchIgnoresUnknownFrontApp();
+    TestHolderInTheBackgroundIsTheOrigin();
+    TestHolderCorrectsAWrongOrigin();
+    TestHolderInFrontChangesNothing();
     TestReturningToTheOriginRetakesTheBaseline();
     TestSessionDictionaryParsing();
     TestStuckDetection();

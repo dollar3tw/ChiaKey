@@ -127,6 +127,8 @@ typedef enum {
   ChiaKeySecureInputLeakStop = 0,
   ChiaKeySecureInputLeakContinue,
   ChiaKeySecureInputLeakNotify,
+  // The user is back in the origin, where the hint has nothing left to say.
+  ChiaKeySecureInputLeakHide,
 } ChiaKeySecureInputLeakAction;
 
 // loginwindow's hold is the warning panel's job.
@@ -137,14 +139,27 @@ static inline BOOL ChiaKeySecureInputIsHeldByApp(
   return !ChiaKeySecureInputPathIsLoginwindow(holderPath);
 }
 
-// A Chrome password field keeps the hold after Chrome leaves the front, and
-// kCGSSessionSecureInputPID then names the new frontmost app, so the origin
-// has to be remembered from the start of the hold. lastKeyDownAt is uptime
-// minus the system's key-age clock; it is compared rather than the age because
-// the age never gets near zero during a hold, even mid-typing.
+// A Chrome password field keeps the hold after Chrome leaves the front. The
+// origin is normally the frontmost app when the hold is first seen, but that
+// first look can come late: if the hold only shows up after the user has
+// already switched away, the app they switched to would be taken for the
+// origin and the hint would never fire. kCGSSessionSecureInputPID settles
+// that case when it names a regular app other than the frontmost one (seen
+// on macOS 27.2: Chrome's own pid while VS Code was in front), so
+// holderAppPID, when set and not in front, overrides the remembered origin.
+// Pass 0 when the holder is not a regular app. On systems where the pid
+// follows the frontmost app instead, it never differs and nothing changes.
+//
+// lastKeyDownAt is uptime minus the system's key-age clock; it is compared
+// rather than the age because the age never gets near zero during a hold,
+// even mid-typing.
+//
+// The hint stays up for as long as the user is away from the origin, so
+// Notify is answered by Hide (back in the origin) or Stop (hold released),
+// and leaving the origin again re-arms it.
 static inline ChiaKeySecureInputLeakAction ChiaKeySecureInputLeakAdvance(
     ChiaKeySecureInputLeakWatch *watch, BOOL held, pid_t frontPID,
-    NSTimeInterval lastKeyDownAt) {
+    pid_t holderAppPID, NSTimeInterval lastKeyDownAt) {
   if (!held) {
     watch->originPID = 0;
     watch->awayChecks = 0;
@@ -153,12 +168,28 @@ static inline ChiaKeySecureInputLeakAction ChiaKeySecureInputLeakAdvance(
     return ChiaKeySecureInputLeakStop;
   }
   if (frontPID <= 0) return ChiaKeySecureInputLeakContinue;
+  if (holderAppPID > 0 && holderAppPID != frontPID &&
+      holderAppPID != watch->originPID) {
+    BOOL hadOrigin = watch->originPID != 0;
+    BOOL wasNotified = watch->notified;
+    watch->originPID = holderAppPID;
+    watch->awayChecks = 0;
+    watch->notified = NO;
+    watch->keyBaseline = 0;
+    // A hint naming the wrong app must come down before the right one goes up.
+    if (wasNotified) return ChiaKeySecureInputLeakHide;
+    if (!hadOrigin) return ChiaKeySecureInputLeakContinue;
+  }
   if (watch->originPID == 0) {
     watch->originPID = frontPID;
     return ChiaKeySecureInputLeakContinue;
   }
   if (frontPID == watch->originPID) {
     watch->awayChecks = 0;
+    if (watch->notified) {
+      watch->notified = NO;
+      return ChiaKeySecureInputLeakHide;
+    }
     return ChiaKeySecureInputLeakContinue;
   }
   if (watch->notified) return ChiaKeySecureInputLeakContinue;

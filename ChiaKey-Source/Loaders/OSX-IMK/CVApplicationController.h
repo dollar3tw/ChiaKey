@@ -15,6 +15,8 @@
 #import "ChiaKeySecureInputWatch.h"
 #import "OpenVanillaLoader.h"
 
+@class CVNotifyController;
+
 @interface CVApplicationController
     : NSObject <NSApplicationDelegate> {
   CVPlainTextCandidateController *_plainTextCandidateController;
@@ -46,6 +48,8 @@
   ChiaKeySecureInputWatchPhase _secureInputWatchPhase;
   CVSecureInputWarningController *_secureInputWarningController;
   ChiaKeySecureInputLeakWatch _secureInputLeakWatch;
+  CVNotifyController *_secureInputLeakNotice;
+  NSTimeInterval _secureInputLeakHoldStartedAt;
 
   // <lithoglyph>
   OVSQLiteConnection *_userPhraseDB;

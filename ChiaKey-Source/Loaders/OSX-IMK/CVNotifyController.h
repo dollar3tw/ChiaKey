@@ -10,6 +10,7 @@
   IBOutlet NSTextField *_messageTextField;
 
   BOOL _shouldStay;
+  BOOL _persistent;
   NSColor *_backgroundColor;
   NSColor *_foregroundColor;
   NSTimer *_waitTimer;
@@ -20,6 +21,10 @@
 #pragma mark Class Methods
 + (void)notify:(NSString *)message;
 + (void)notifyAndStay:(NSString *)message;
+// Stays up until the caller fades it or the user clicks it. The caller owns
+// the returned reference and must release it; fadeNotifyWindow is safe to
+// send after the user has already dismissed the window.
++ (CVNotifyController *)newPersistentNotice:(NSString *)message;
 + (void)addInstanceCount;
 + (void)removeInstanceCount;
 + (void)resetCount;

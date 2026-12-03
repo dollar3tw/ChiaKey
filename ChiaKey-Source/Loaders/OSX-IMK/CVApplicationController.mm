@@ -105,6 +105,7 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
   [[NSNotificationCenter defaultCenter] removeObserver:self];
   [[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:self];
   [NSObject cancelPreviousPerformRequestsWithTarget:self];
+  [_secureInputLeakNotice release];
   [_secureInputWarningController release];
   [_userPhrasePollTimer invalidate];
   [_userPhrasePollTimer release];
@@ -959,20 +960,35 @@ static NSString *CVExecutablePathForPID(pid_t pid) {
             kChiaKeySecureInputLeakFirstCheckDelay];
 }
 
-- (void)_notifySecureInputLeak {
-  NSString *appName = [[NSRunningApplication
-      runningApplicationWithProcessIdentifier:_secureInputLeakWatch.originPID]
+- (void)_hideSecureInputLeakNotice {
+  [_secureInputLeakNotice fadeNotifyWindow];
+  [_secureInputLeakNotice release];
+  _secureInputLeakNotice = nil;
+}
+
+static NSString *CVAppNameForPID(pid_t pid) {
+  if (pid <= 0) return nil;
+  return [[NSRunningApplication runningApplicationWithProcessIdentifier:pid]
       localizedName];
+}
+
+- (void)_notifySecureInputLeak {
+  NSString *appName = CVAppNameForPID(_secureInputLeakWatch.originPID);
+  NSLog(@"ChiaKey: secure input leak: showing the hint for %@ (pid %d)",
+        appName, _secureInputLeakWatch.originPID);
   // No name means the app has quit, which releases the hold anyway.
   if (![appName length]) return;
-  [CVNotifyController
-      notifyAndStay:[NSString
-                        stringWithFormat:
-                            LFLSTR(@"%@ is in secure password entry mode, so "
-                                   @"macOS has locked third-party input "
-                                   @"methods. Leave the password field on "
-                                   @"that page to unlock."),
-                            appName]];
+  [self _hideSecureInputLeakNotice];
+  // Stays until the hold ends or the user returns to the origin: a hint that
+  // fades on its own is gone before the user looks for a reason.
+  _secureInputLeakNotice = [CVNotifyController
+      newPersistentNotice:
+          [NSString stringWithFormat:
+                        LFLSTR(@"%@ is in secure password entry mode, so "
+                               @"macOS has locked third-party input "
+                               @"methods. Leave the password field on "
+                               @"that page to unlock."),
+                        appName]];
 }
 
 // Polls only while a hold is live, so an idle session pays nothing.
@@ -983,20 +999,59 @@ static NSString *CVExecutablePathForPID(pid_t pid) {
       ChiaKeySecureInputSessionFromDictionary(session);
   NSString *holderPath =
       state.holderPID > 0 ? CVExecutablePathForPID(state.holderPID) : nil;
-  pid_t frontPID =
-      [[[NSWorkspace sharedWorkspace] frontmostApplication] processIdentifier];
+  NSRunningApplication *front =
+      [[NSWorkspace sharedWorkspace] frontmostApplication];
+  pid_t frontPID = [front processIdentifier];
+
+  // Only a regular app can be named as the origin; helpers and agents such as
+  // SecurityAgent hold Secure Input for their own password prompts.
+  NSRunningApplication *holderApp =
+      state.holderPID > 0
+          ? [NSRunningApplication
+                runningApplicationWithProcessIdentifier:state.holderPID]
+          : nil;
+  pid_t holderAppPID =
+      [holderApp activationPolicy] == NSApplicationActivationPolicyRegular
+          ? state.holderPID
+          : 0;
 
   // Key events themselves are hidden during a hold; only their age is not.
+  NSTimeInterval now = [[NSProcessInfo processInfo] systemUptime];
   NSTimeInterval lastKeyDownAt =
-      [[NSProcessInfo processInfo] systemUptime] -
-      CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState,
-                                             kCGEventKeyDown);
+      now - CGEventSourceSecondsSinceLastEventType(
+                kCGEventSourceStateHIDSystemState, kCGEventKeyDown);
 
+  pid_t previousOrigin = _secureInputLeakWatch.originPID;
   ChiaKeySecureInputLeakAction action = ChiaKeySecureInputLeakAdvance(
       &_secureInputLeakWatch,
-      ChiaKeySecureInputIsHeldByApp(state, holderPath), frontPID,
+      ChiaKeySecureInputIsHeldByApp(state, holderPath), frontPID, holderAppPID,
       lastKeyDownAt);
-  if (action == ChiaKeySecureInputLeakStop) return;
+
+  // The log is the only record of a hold once it is over, so every change of
+  // state is written, not just the hint.
+  pid_t origin = _secureInputLeakWatch.originPID;
+  if (origin != previousOrigin && origin != 0) {
+    if (previousOrigin == 0) _secureInputLeakHoldStartedAt = now;
+    NSLog(@"ChiaKey: secure input held by pid %d (%@); front is %@ (pid %d); "
+          @"origin taken as %@ (pid %d)%@",
+          state.holderPID, holderPath, [front localizedName], frontPID,
+          CVAppNameForPID(origin), origin,
+          previousOrigin == 0 ? @"" : @", correcting an earlier guess");
+  }
+
+  if (action == ChiaKeySecureInputLeakStop) {
+    if (previousOrigin != 0) {
+      NSLog(@"ChiaKey: secure input released after %.1fs (origin was pid %d)",
+            now - _secureInputLeakHoldStartedAt, previousOrigin);
+    }
+    [self _hideSecureInputLeakNotice];
+    return;
+  }
+  if (action == ChiaKeySecureInputLeakHide) {
+    NSLog(@"ChiaKey: secure input leak: hiding the hint (front is pid %d)",
+          frontPID);
+    [self _hideSecureInputLeakNotice];
+  }
   if (action == ChiaKeySecureInputLeakNotify) [self _notifySecureInputLeak];
   [self _scheduleSecureInputLeakCheckAfterDelay:
             kChiaKeySecureInputLeakPollInterval];

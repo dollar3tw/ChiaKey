@@ -21,6 +21,16 @@ NSPoint c_lastLocation;
   [c setShouldStay:YES];
   [c showNotifyWindow];
 }
++ (CVNotifyController *)newPersistentNotice:(NSString *)message {
+  CVNotifyController *c = [[CVNotifyController alloc] init];
+  c->_persistent = YES;
+  [c applyPersistentStyle];
+  [c setMessage:message];
+  [c showNotifyWindow];
+  // One reference belongs to the controller itself (see close), this one to
+  // the caller.
+  return [c retain];
+}
 + (void)addInstanceCount {
   c_count++;
 }
@@ -73,6 +83,30 @@ NSPoint c_lastLocation;
 
   [[self window] setFrame:NSMakeRect(x, y, w, h) display:YES];
 }
+// A persistent notice reports something that stops the user from typing, so
+// it must be impossible to miss: the stock 233pt black tile in a corner goes
+// unnoticed on a wide display. It is wider, in a warning colour, and sits at
+// the top centre of the screen.
+- (void)applyPersistentStyle {
+  static const CGFloat kWidth = 520.0;
+  NSColor *fill = [NSColor colorWithCalibratedRed:0.78
+                                            green:0.16
+                                             blue:0.16
+                                            alpha:0.96];
+  [[[self window] contentView] setBackgroundFillColor:fill];
+  [[self window] setLevel:NSStatusWindowLevel];
+
+  NSRect screenRect = [[NSScreen mainScreen] visibleFrame];
+  NSRect frame = [[self window] frame];
+  frame.size.width = MIN(kWidth, screenRect.size.width - 20);
+  frame.origin.x = NSMidX(screenRect) - frame.size.width / 2;
+  frame.origin.y = NSMaxY(screenRect) - frame.size.height - 10;
+  [[self window] setFrame:frame display:NO];
+}
+- (NSFont *)messageFont {
+  if (_persistent) return [NSFont boldSystemFontOfSize:16.0];
+  return [NSFont systemFontOfSize:[NSFont systemFontSize]];
+}
 - (NSString *)message {
   return [_messageTextField stringValue];
 }
@@ -81,10 +115,8 @@ NSPoint c_lastLocation;
       [[NSMutableParagraphStyle new] autorelease];
   [paragraphStyle setAlignment:NSTextAlignmentCenter];
   NSDictionary *attributes = [NSDictionary
-      dictionaryWithObjectsAndKeys:[NSFont
-                                       systemFontOfSize:[NSFont
-                                                            systemFontSize]],
-                                   NSFontAttributeName, paragraphStyle,
+      dictionaryWithObjectsAndKeys:[self messageFont], NSFontAttributeName,
+                                   paragraphStyle,
                                    NSParagraphStyleAttributeName,
                                    [NSColor whiteColor],
                                    NSForegroundColorAttributeName, nil];
@@ -97,7 +129,7 @@ NSPoint c_lastLocation;
   float height = rect.size.height;
   // The nib's fixed height clips anything past three lines.
   NSRect windowFrame = [[self window] frame];
-  CGFloat neededHeight = ceil(height) + 12;
+  CGFloat neededHeight = ceil(height) + (_persistent ? 28 : 12);
   if (neededHeight > windowFrame.size.height) {
     windowFrame.origin.y -= neededHeight - windowFrame.size.height;
     windowFrame.size.height = neededHeight;
@@ -121,6 +153,8 @@ NSPoint c_lastLocation;
   _shouldStay = shouldStay;
 }
 - (void)setStartLocation {
+  // A persistent notice has its own spot and does not join the corner stack.
+  if (_persistent) return;
   if ([CVNotifyController countNotifyWindows] > 0) {
     NSPoint p = [CVNotifyController lastLocation];
     NSRect screenRect = [[NSScreen mainScreen] visibleFrame];
@@ -139,7 +173,7 @@ NSPoint c_lastLocation;
 - (void)moveIn {
   NSRect afterRect = [[self window] frame];
   NSPoint p = afterRect.origin;
-  [CVNotifyController setLastLocation:p];
+  if (!_persistent) [CVNotifyController setLastLocation:p];
 
   NSRect beforeRect = afterRect;
   beforeRect.origin.y += 10;
@@ -151,6 +185,7 @@ NSPoint c_lastLocation;
   [[[self window] contentView] setNeedsDisplay:YES];
   [self setStartLocation];
   [self moveIn];
+  if (_persistent) return;
   [CVNotifyController addInstanceCount];
   if (_shouldStay)
     _waitTimer =
@@ -176,12 +211,14 @@ NSPoint c_lastLocation;
     [[self window] setAlphaValue:opacity];
 }
 - (void)fadeNotifyWindow {
+  // A persistent notice can be faded by its owner after a click closed it.
+  if (_closed) return;
   [_waitTimer invalidate];
   _waitTimer = nil;
   // A click may have started the fade already; a second repeating timer
   // would orphan the first, and the orphan would over-release via close.
   if (_fadeTimer) return;
-  [CVNotifyController removeInstanceCount];
+  if (!_persistent) [CVNotifyController removeInstanceCount];
   _fadeTimer = [NSTimer scheduledTimerWithTimeInterval:0.1
                                                 target:self
                                               selector:@selector(doFade)
