@@ -256,6 +256,7 @@
 		6A4773740D5C61E600C6C744 /* NSBezierPathAdditions.m in Sources */ = {isa = PBXBuildFile; fileRef = 6A4771570D5C5DF400C6C744 /* NSBezierPathAdditions.m */; };
 		6A4773790D5C621400C6C744 /* AppKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A4773760D5C621400C6C744 /* AppKit.framework */; };
 		6A47737B0D5C621400C6C744 /* InputMethodKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A4773780D5C621400C6C744 /* InputMethodKit.framework */; };
+		C1A0E5EC2ED2000000A10001 /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C1A0E5EC2ED2000000A10002 /* IOKit.framework */; };
 		6A4773840D5C622A00C6C744 /* AudioToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A4773830D5C622A00C6C744 /* AudioToolbox.framework */; };
 		6A52DB791095CB9000788A09 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6A52DB771095CB9000788A09 /* InfoPlist.strings */; };
 		6A5F593F0EEFF72400A395D9 /* Minotaur.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6AD322220D76D793005083D4 /* Minotaur.cpp */; };
@@ -1032,6 +1033,7 @@
 		6A4773760D5C621400C6C744 /* AppKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppKit.framework; path = /System/Library/Frameworks/AppKit.framework; sourceTree = "<absolute>"; };
 		6A4773770D5C621400C6C744 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = /System/Library/Frameworks/Cocoa.framework; sourceTree = "<absolute>"; };
 		6A4773780D5C621400C6C744 /* InputMethodKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = InputMethodKit.framework; path = /System/Library/Frameworks/InputMethodKit.framework; sourceTree = "<absolute>"; };
+		C1A0E5EC2ED2000000A10002 /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = System/Library/Frameworks/IOKit.framework; sourceTree = SDKROOT; };
 		6A4773830D5C622A00C6C744 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = /System/Library/Frameworks/AudioToolbox.framework; sourceTree = "<absolute>"; };
 		6A52DB7A1095CB9700788A09 /* zh_TW */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = zh_TW; path = ModulePackages/YKAFWordCount/zh_TW.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		6A52DB7B1095CB9900788A09 /* zh_CN */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = zh_CN; path = ModulePackages/YKAFWordCount/zh_CN.lproj/InfoPlist.strings; sourceTree = "<group>"; };
@@ -1386,6 +1388,7 @@
 				6A4773840D5C622A00C6C744 /* AudioToolbox.framework in Frameworks */,
 				D4987D130E17FA5A001D4197 /* Carbon.framework in Frameworks */,
 				6A47737B0D5C621400C6C744 /* InputMethodKit.framework in Frameworks */,
+				C1A0E5EC2ED2000000A10001 /* IOKit.framework in Frameworks */,
 				6A7E65870E1BB3600071ED92 /* libSystem.B.tbd in Frameworks */,
 				5B3CE69429914F7800641F53 /* libsqlite3.tbd in Frameworks */,
 			);
@@ -1913,6 +1916,7 @@
 				6A4773760D5C621400C6C744 /* AppKit.framework */,
 				6A4773770D5C621400C6C744 /* Cocoa.framework */,
 				6A4773780D5C621400C6C744 /* InputMethodKit.framework */,
+				C1A0E5EC2ED2000000A10002 /* IOKit.framework */,
 				6A4771470D5C586800C6C744 /* CoreFoundation.framework */,
 				6A4771480D5C586800C6C744 /* Foundation.framework */,
 			);
